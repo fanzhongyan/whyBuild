@@ -1,0 +1,21 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.key
+
+# python
+.venv/
+__pycache__/
+*.pyc
+
+# monitors
+src/monitors/data/
+src/monitors/site.json
+
+# converter
+converter_output/
+samples/generated/
+src/converter/samples/generated/
+src/converter/converter_output/
+node_modules/
