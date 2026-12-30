@@ -7,16 +7,16 @@ services:
   db:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_USER: drone
-      POSTGRES_PASSWORD: drone        # local dev only
-      POSTGRES_DB: drone
+      POSTGRES_USER: whybuild
+      POSTGRES_PASSWORD: whybuild     # local only
+      POSTGRES_DB: whybuild
     ports:
-      - "5433:5432"                   # 5433 on the host so it doesn't clash with Sharare's db on 5432
+      - "5433:5432"                   # 5433 on your computer, so it doesn't clash with another Postgres on 5432
     volumes:
       - ./db:/docker-entrypoint-initdb.d:ro
-      - northstar-db:/var/lib/postgresql/data
+      - whybuild-db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U drone -d drone"]
+      test: ["CMD-SHELL", "pg_isready -U whybuild -d whybuild"]
       interval: 2s
       retries: 30
 
@@ -26,8 +26,8 @@ services:
       dockerfile: src/northstar/Dockerfile
     env_file: ../../.env
     environment:
-      DATABASE_URL: postgresql://drone:drone@db:5432/drone
-      # the EmbeddingGemma server runs on the host Mac, not in Docker (Docker can't use the Apple GPU)
+      DATABASE_URL: postgresql://whybuild:whybuild@db:5432/whybuild
+      # only used with EMBEDDING_PROVIDER=local: an embedding server running on this computer, outside Docker
       LOCAL_EMBEDDING_URL: ${LOCAL_EMBEDDING_URL_DOCKER:-http://host.docker.internal:8000}
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -38,31 +38,8 @@ services:
     ports:
       - "8100:8100"
     volumes:
-      - northstar-data:/data
-
-  # The presentation app: same code, its own database, with the replay controls. http://localhost:8200
-  demo:
-    build:
-      context: ../..
-      dockerfile: src/northstar/Dockerfile
-    env_file: ../../.env
-    environment:
-      NORTHSTAR_MODE: demo
-      FEEDS_ENABLED: "0"              # keep the replay repeatable; Simulate still works
-      DATABASE_URL: postgresql://drone:drone@db:5432/drone_demo     # created on first start
-      LOCAL_EMBEDDING_URL: ${LOCAL_EMBEDDING_URL_DOCKER:-http://host.docker.internal:8000}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: on-failure               # first start: Postgres restarts once after setting up, so retry
-    ports:
-      - "8200:8100"
-    volumes:
-      - northstar-demo-data:/data
+      - whybuild-data:/data
 
 volumes:
-  northstar-demo-data:
-  northstar-db:
-  northstar-data:
+  whybuild-db:
+  whybuild-data:

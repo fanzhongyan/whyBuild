@@ -1,4 +1,4 @@
-# Build from the top of the repository so the image contains all of src/ (converter, api, monitors, web):
+# Build from the top of the repository so the image contains all of src/ (converter, api, web):
 #   docker compose -f src/northstar/docker-compose.yml up --build
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 libgl1 && rm -rf /var/lib/apt/lists/*

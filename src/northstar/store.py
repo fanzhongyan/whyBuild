@@ -2,7 +2,7 @@
 
 What goes where:
   nodes / node_versions / chunks   the graph of record; one 'card' chunk per node holds its pgvector embedding
-  entity_aliases                   "drone 4a" -> Drone 4A (exact name matching)
+  entity_aliases                   "level 3" -> Level 3 slab (exact name matching)
   edges                            typed links with origin, confidence and reason
   approvals + events               every approval or dismissal; events is the append-only decision history
   attention_items                  what an approved item put at risk, blocked or re-opened
@@ -43,7 +43,7 @@ def _vec(v: list[float] | None) -> str | None:
 
 
 def ensure_database(url: str) -> None:
-    """Create the database named in `url` if the server doesn't have it yet (e.g. the separate one for the replay demo)."""
+    """Create the database named in `url` if the server doesn't have it yet (e.g. one for a second project)."""
     import psycopg
     from psycopg import conninfo, sql
     try:
@@ -149,7 +149,7 @@ class Store:
         with self.pool.connection() as c, c.transaction():
             head = c.execute("SELECT id FROM node_head WHERE node_id = %s", (int(node_id),)).fetchone()
             if not head:
-                return 0                                   # node went away meanwhile (replay rebuilt the graph)
+                return 0                                   # node went away meanwhile (the project was reset)
             vid = head["id"]
             if c.execute("SELECT 1 FROM chunks WHERE node_version_id = %s AND role <> 'card' LIMIT 1", (vid,)).fetchone():
                 return 0                                   # someone else indexed it meanwhile
@@ -400,7 +400,7 @@ class Store:
                              VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
                           (self.project["id"], event_id, _ATTENTION_TYPE.get(e["new_status"], "fyi"), [int(e["node_id"])],
                            [f"effect:{e['new_status']}", "chain:" + ">".join(e["chain"]), *sorted(set(feed_tags))], e["why"], e["change"],
-                           Jsonb({"pilot": "red", "pm": "red"} if e["new_status"] in ("blocked", "at_risk") else {"pilot": "amber", "pm": "amber"})))
+                           Jsonb({"expert": "red", "pm": "red"} if e["new_status"] in ("blocked", "at_risk") else {"expert": "amber", "pm": "amber"})))
         return event_id
 
     def put_node(self, n: dict, vector=None, vector_model=None, created_by: str = "system") -> str:
@@ -442,7 +442,7 @@ class Store:
                              VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
                           (self.project["id"], event_id, _ATTENTION_TYPE.get(e["new_status"], "fyi"), [int(e["node_id"])],
                            [f"effect:{e['new_status']}", "chain:" + ">".join(e["chain"])], e["why"], e["change"],
-                           Jsonb({"pilot": "red", "pm": "red"} if e["new_status"] in ("blocked", "at_risk") else {"pilot": "amber", "pm": "amber"})))
+                           Jsonb({"expert": "red", "pm": "red"} if e["new_status"] in ("blocked", "at_risk") else {"expert": "amber", "pm": "amber"})))
             c.execute("UPDATE intake_items SET status = 'approved', node_id = %s, updated_at = now() WHERE id = %s", (node_id, item["id"]))
         return str(node_id), event_id
 
@@ -460,64 +460,12 @@ class Store:
             c.execute("UPDATE intake_items SET status = 'dismissed', updated_at = now() WHERE id = %s", (item["id"],))
         return event_id
 
-    # ---------------------------------------------------------------- live data feeds (livefeeds.py)
+    # ---------------------------------------------------------------- lookups
     def node_by_ref(self, ref: str) -> dict | None:
         return next((n for n in self.nodes() if n.get("ref") == ref), None)
 
     def set_state(self, node_id: str, state: str) -> None:
         self._q("UPDATE nodes SET state = %s WHERE id = %s AND state <> %s", (state, int(node_id), state))
-
-    def register_source(self, node_id: str, connector: str, config: dict, cron: str) -> None:
-        self._q("""INSERT INTO sources (node_id, connector, config, refresh_policy, cron) VALUES (%s, %s, %s, 'periodic', %s)
-                   ON CONFLICT (node_id) DO UPDATE SET connector = EXCLUDED.connector, config = EXCLUDED.config, cron = EXCLUDED.cron""",
-                (int(node_id), connector, Jsonb(config), cron))
-
-    def remove_feed(self, node_id: str, by: str, reason: str = "") -> int:
-        """A person removes a live feed they added: the node and its links leave the graph, the flags it raised close.
-        The event log keeps the history."""
-        n = self.node(node_id)
-        with self.pool.connection() as c, c.transaction():
-            c.execute("""UPDATE attention_items SET state = 'done' WHERE state = 'open' AND event_id IN
-                         (SELECT id FROM events WHERE object_type = 'node' AND object_id = %s)""", (int(node_id),))
-            c.execute("UPDATE edges SET status = 'rejected' WHERE from_node = %s OR to_node = %s", (int(node_id), int(node_id)))
-            c.execute("UPDATE sources SET refresh_policy = 'static', cron = NULL WHERE node_id = %s", (int(node_id),))   # readings stay
-            c.execute("UPDATE nodes SET status = 'dismissed' WHERE id = %s", (int(node_id),))
-            return c.execute("""INSERT INTO events (project_id, actor_id, verb, object_type, object_id, payload)
-                                VALUES (%s, %s, 'feed.removed', 'node', %s, %s) RETURNING id""",
-                             (self.project["id"], self.user(by), int(node_id),
-                              Jsonb({"title": f"Removed live feed “{n['title']}”", "reason": reason, "node_id": str(node_id)}))).fetchone()["id"]
-
-    def feed_event(self, feed_id: str, verb: str, payload: dict, fx: dict | None, dedupe_key: str) -> int:
-        """A monitor reported a change: reading + event, and (for bad news) attention flags on what it puts at risk.
-        Any earlier open flags for the same real-world thing (dedupe_key) are closed first, so updates replace."""
-        uid = self.user("monitors")
-        with self.pool.connection() as c, c.transaction():
-            c.execute("UPDATE sources SET last_captured_at = now() WHERE node_id = %s", (int(feed_id),))
-            if c.execute("SELECT 1 FROM sources WHERE node_id = %s", (int(feed_id),)).fetchone():
-                c.execute("INSERT INTO readings (source_node_id, ts, payload) VALUES (%s, clock_timestamp(), %s)",
-                          (int(feed_id), Jsonb(payload)))
-            c.execute("""UPDATE attention_items SET state = 'done' WHERE project_id = %s AND state = 'open'
-                         AND %s = ANY(matched_by)""", (self.project["id"], f"feed:{dedupe_key}"))
-            event_id = c.execute("""INSERT INTO events (project_id, actor_id, verb, object_type, object_id, payload)
-                                    VALUES (%s, %s, %s, 'node', %s, %s) RETURNING id""",
-                                 (self.project["id"], uid, verb, int(feed_id), Jsonb(payload))).fetchone()["id"]
-            for e in (fx or {}).get("effects", []):
-                if not e["new_status"]:
-                    continue
-                c.execute("""INSERT INTO attention_items (project_id, event_id, type, touches, matched_by, reason, suggested_action, levels, scores)
-                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                          (self.project["id"], event_id, _ATTENTION_TYPE.get(e["new_status"], "discovery"), [int(e["node_id"])],
-                           [f"effect:{e['new_status']}", f"feed:{dedupe_key}", "chain:" + ">".join(e["chain"])],
-                           e["why"], e["change"],
-                           Jsonb({"pilot": "red", "pm": "red", "client": "status_line"} if e["new_status"] in ("blocked", "at_risk")
-                                 else {"pilot": "amber", "pm": "amber"}),
-                           Jsonb({"confidence": payload.get("confidence", 0.9)})))
-            open_flags = c.execute("""SELECT count(*) AS n FROM attention_items WHERE project_id = %s AND state = 'open'
-                                      AND %s = ANY(touches) AND EXISTS (SELECT 1 FROM unnest(matched_by) m WHERE m LIKE 'feed:%%')""",
-                                   (self.project["id"], int(feed_id))).fetchone()["n"]
-            c.execute("UPDATE nodes SET state = %s WHERE id = %s",
-                      ("changed" if open_flags else "healthy", int(feed_id)))
-        return event_id
 
     # ---------------------------------------------------------------- rules (analysis.py, user-triggered)
     def rules(self, statuses: tuple[str, ...] = ("proposed", "active", "retired")) -> list[dict]:

@@ -18,7 +18,7 @@ import effects
 import llm
 from store import EDGE_TYPES, NODE_TYPES
 
-PACK = "facade-survey-nyc"
+PACK = "architecture-design"
 MAX_RULES = 3
 FLAGS = ("target", "dependents", "neighbours")
 
@@ -61,7 +61,7 @@ def _context(store) -> dict:
     }
 
 
-SYSTEM = f"""You are the analysis loop of a project-management system for drone survey projects (facade inspection in NYC).
+SYSTEM = f"""You are the analysis loop of a project-management system for architectural design projects.
 The project is a graph of typed nodes and edges. When a new node is approved with links, plain-code rules decide what
 else changes ("effects"). Your job: study the graph and its decision history, find where people learned something late,
 had to chase something by hand, or where a change should have flagged another node but did not, and propose AT MOST
@@ -73,7 +73,7 @@ Built-in rules (already applied, do not duplicate):
 
 A rule you propose is JSON with this exact shape:
 {{"name": "short imperative name",
-  "why": "one sentence a pilot or PM would agree with",
+  "why": "one sentence a designer or PM would agree with",
   "evidence": [history ids or node ids that show the need],
   "would_have_caught": "one sentence: what in this project's history it would have flagged, and how much earlier",
   "when": {{"new_type": one of {NODE_TYPES + ['any']},

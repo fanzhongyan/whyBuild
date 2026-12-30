@@ -1,10 +1,10 @@
-/* uix.js: the pieces of the UI/UX design (archive/Leslie/) that the live page lacked, wired to the real API.
-   (The Pilot tab is labelled "Expert" in the UI; its id stays 'pilot'.)
+/* uix.js: the pieces of the UI/UX design that the live page lacked, wired to the real API.
+   (The Pilot tab is labelled "Design team" in the UI; its id stays 'pilot'.)
      1 Onboarding survey as the landing page (nothing else opens until it is answered; it then lands on the page
        for the person's role), the "Suggested for you" strip and the Retake button at the end of the Overview
      2 Ask bar on the PM and Pilot tabs: plain-language question, short answer, "Go to" buttons, highlights
      3 Design brief on the Client tab: preview, copy, download .md  (GET /api/brief)
-     4 Pilot tab as the 3D knowledge network (three.js), with the flight brief one click away
+     4 Design team tab as the 3D knowledge network (three.js), with the team brief one click away
    Markup, class names and wording follow the design's React components; app.js calls in at a few marked hooks.
    Load this file before app.js: it defines window.makeUIX, which app.js calls with its own helpers. */
 window.makeUIX = ({ui, esc, $, api, post, render, toast, inspector, loadDetail, CATS, CAT_ORDER, UNCL, PRESENTER}) => {
@@ -17,7 +17,7 @@ window.makeUIX = ({ui, esc, $, api, post, render, toast, inspector, loadDetail, 
     {key: 'role', q: 'What best describes you?', options: [
       ['client', 'Client', 'I want to follow the project and see what I am getting'],
       ['pm', 'Project manager', 'I keep the pieces moving and decide what happens next'],
-      ['pilot', 'Expert', 'I plan and carry out the technical work'],
+      ['pilot', 'Design team', 'I design and coordinate the technical work'],
       ['explore', 'Just looking', 'Show me around']]},
     {key: 'goal', q: 'What would you like to do first?', options: [
       ['building', 'See the building', 'Explore it part by part'],
@@ -44,13 +44,13 @@ window.makeUIX = ({ui, esc, $, api, post, render, toast, inspector, loadDetail, 
     if (a.goal === 'blocking' && (tab === 'pm' || tab === 'pilot')) setTimeout(() => runGuide('What still needs checking?'), 60);
   }
   function startFor(a) {
-    if (a.goal === 'building') return {tab: 'client', label: 'Building explorer', why: 'See each part of the building and what is open on it.'};
+    if (a.goal === 'building') return {tab: 'client', label: '3D viewer', why: 'See each part of the building and what is open on it.'};
     if (a.goal === 'add') return {tab: 'add', label: 'Add files', why: 'Drop files anywhere on the page, or paste a note. You approve where each one goes.'};
-    if (a.goal === 'blocking') return {tab: a.role === 'pilot' ? 'pilot' : 'pm', label: a.role === 'pilot' ? 'Knowledge network' : 'Project tree',
+    if (a.goal === 'blocking') return {tab: a.role === 'pilot' ? 'pilot' : 'pm', label: a.role === 'pilot' ? 'Decision Tree' : 'Node Mapper',
       why: 'We will ask the guide what is still open and show you where.', question: 'What still needs checking?'};
-    if (a.role === 'client') return {tab: 'client', label: 'Building explorer', why: 'The simplest way in: explore the building, then draft a brief.'};
-    if (a.role === 'pilot') return {tab: 'pilot', label: 'Knowledge network', why: 'Every piece of project knowledge in one view. Ask a question to find your way.'};
-    return {tab: 'pm', label: 'Project tree', why: 'Everything laid out left to right. Ask a question in plain words to find things.'};
+    if (a.role === 'client') return {tab: 'client', label: '3D viewer', why: 'The simplest way in: explore the building, then draft a brief.'};
+    if (a.role === 'pilot') return {tab: 'pilot', label: 'Decision Tree', why: 'Every piece of project knowledge in one view. Ask a question to find your way.'};
+    return {tab: 'pm', label: 'Node Mapper', why: 'Everything laid out left to right. Ask a question in plain words to find things.'};
   }
   function onboarding() {
     const st = STEPS[ob.step];
@@ -84,7 +84,7 @@ window.makeUIX = ({ui, esc, $, api, post, render, toast, inspector, loadDetail, 
   }
 
   /* ------------------------------------------------------------ 2 ask bar (guide) */
-  const EXAMPLES = ["What's blocking the flight?", 'Are we allowed to fly here?', 'Who looks after safety?', 'What does the client get?'];
+  const EXAMPLES = ['What is blocking the next submission?', 'Which codes apply to the site?', 'Who owns the structural design?', 'What does the client get?'];
   let guide = null;      // {q, loading, answer, ids, err, answered}
   const lowerHit = (n, q) => (n.title + ' ' + (n.summary || '') + ' ' + (n.tags || []).join(' ') + ' ' + n.type).toLowerCase().includes(q);
   /* app.js hook: node ids to highlight, or null when no question is active */
@@ -161,7 +161,7 @@ window.makeUIX = ({ui, esc, $, api, post, render, toast, inspector, loadDetail, 
   const briefButton = () => '<button class="ed-cta" data-uix="brief">Generate design brief</button>';
 
   /* ------------------------------------------------------------ 4 Pilot: 3D knowledge network */
-  let pilotMode = 'net';     // 'net' (the design's Pilot tab) or 'brief' (the go / no-go flight brief)
+  let pilotMode = 'net';     // 'net' (the knowledge network) or 'brief' (the design team brief)
   const opt = {labels: true, hover: false, focus: false, proposed: true, orbit: false};
   const neighbours = id => { const s = new Set([id]); for (const e of S.edges) { if (e.src === id) s.add(e.dst); if (e.dst === id) s.add(e.src); } return s; };
   function network() {
@@ -175,7 +175,7 @@ window.makeUIX = ({ui, esc, $, api, post, render, toast, inspector, loadDetail, 
       <div class="twin-canvas" id="net3d"></div>
       <div class="hud">
         <div class="hud-col left">
-          <section class="glass"><div class="eyebrow">Expert</div><h1 class="site-name">Knowledge network</h1>
+          <section class="glass"><div class="eyebrow">Decision Tree</div><h1 class="site-name">Knowledge network</h1>
             <p class="body dim">Grouped by category. Drag to orbit, scroll to zoom, click a node. Drop a file on a node to attach it there.</p>
             <div class="netstats"><div><b class="mono">${S.nodes.length}</b><span>nodes</span></div><div><b class="mono">${S.edges.length}</b><span>relationships</span></div><div><b class="mono">${D.ready.length}</b><span>proposed</span></div></div></section>
           <section class="glass"><div class="glass-h"><h2>Categories</h2></div>
@@ -185,10 +185,10 @@ window.makeUIX = ({ui, esc, $, api, post, render, toast, inspector, loadDetail, 
         <div class="hud-top">
           <div class="toolbar glass" role="toolbar" aria-label="Network view"><button class="btn sm" data-uix="net-reset">Reset view</button><span class="sep"></span>
             ${toggles.map(([k, l]) => `<label class="toggle ${opt[k] ? 'on' : ''}"><input type="checkbox" data-uix-toggle="${k}" ${opt[k] ? 'checked' : ''}>${l}</label>`).join('')}
-            <span class="sep"></span><button class="btn sm" data-uix="pilot-brief">Flight brief</button></div>
+            <span class="sep"></span><button class="btn sm" data-uix="pilot-brief">Team brief</button></div>
         </div>
         <div class="hud-col right"><section class="glass">${sel
-          ? inspector() + `<div class="ins-act" style="margin-top:10px"><button class="ed-link" data-uix="open-canvas">Open in canvas</button><button class="ed-link dim" data-uix="net-desel">Close</button></div>`
+          ? inspector() + `<div class="ins-act" style="margin-top:10px"><button class="ed-link" data-uix="open-canvas">Open in Node Mapper</button><button class="ed-link dim" data-uix="net-desel">Close</button></div>`
           : '<p class="body dim">Click a node to see its category, status, summary and connections.</p>'}</section></div>
       </div></div></div>`;
   }
@@ -203,8 +203,8 @@ window.makeUIX = ({ui, esc, $, api, post, render, toast, inspector, loadDetail, 
       if (!net.root) { net.root = document.createElement('div'); net.root.id = 'net3d-root'; net.root.innerHTML = '<div class="net-msg">Loading the 3D view…</div>'; }
       host.appendChild(net.root);
       if (!net.T) {
-        net.loading = net.loading || import('https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js').then(m => { net.T = m; net.init(); })
-          .catch(() => { net.root.innerHTML = '<div class="net-msg">The 3D view needs the three.js library from the internet and could not load it.<br>Use Flight brief, or the PM tab, in the meantime.</div>'; });
+        net.loading = net.loading || import('three').then(m => { net.T = m; try { net.init(); } catch (e) { net.T = null; throw e; } })
+          .catch(() => { net.root.innerHTML = '<div class="net-msg">The 3D view could not load its three.js library.<br>Use Team brief, or the Node Mapper tab, in the meantime.</div>'; });
         await net.loading; if (!net.T) return;
       }
       net.size(); net.refresh(); net.loop();

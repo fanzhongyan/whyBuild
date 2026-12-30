@@ -1,7 +1,7 @@
 #!/bin/zsh
-# Start one example project as its own copy of the app: own port, own database, own data folder.
+# Start one project as its own copy of the app: own port, own database, own data folder.
 #   ./run_project.sh                 list the projects and which are running
-#   ./run_project.sh rooftop-shell   start that one (creates its database the first time)
+#   ./run_project.sh whybuild        start that one (creates its database the first time)
 # Needs Postgres from docker-compose.yml to be up. Switch between running projects from the page's project menu.
 cd "$(dirname "$0")"
 if [ -z "$1" ]; then exec .venv/bin/python projects.py list; fi

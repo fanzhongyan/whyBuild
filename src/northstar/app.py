@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 from pydantic import BaseModel
@@ -21,16 +21,16 @@ from pydantic import BaseModel
 import analysis
 import effects
 import folders
-import livefeeds
 import brief
 import links
+import model3d
 import ordered
 import relink
 import pipeline
 import projects
 import qa
 import seed
-from replay import Replay
+from project_setup import ProjectSetup
 from store import EDGE_TYPES, IMPORTANCE, NODE_TYPES, Store, new_id, now
 
 HERE = Path(__file__).resolve().parent
@@ -39,15 +39,9 @@ UPLOADS, PACKAGES = DATA / "uploads", DATA / "packages"
 for d in (UPLOADS, PACKAGES):
     d.mkdir(parents=True, exist_ok=True)
 
-# "project" = the working app (default). "demo" = the presentation app: its own database, with the replay controls.
-MODE = os.environ.get("NORTHSTAR_MODE", "project").lower()
-DEMO_URL = os.environ.get("DEMO_URL", "http://localhost:8200")
-store = Store(os.environ.get("DATABASE_URL", "postgresql://drone:drone@localhost:5433/drone"), seed.PROJECT)
-# The live feeds watch New York airspace, weather and rules for the facade survey. Other example projects run without them.
-PROJECT_FEEDS = bool((projects.entry(seed.PROJECT["id"]) or {"feeds": True}).get("feeds", True))
+store = Store(os.environ.get("DATABASE_URL", "postgresql://whybuild:whybuild@localhost:5433/whybuild"), seed.PROJECT)
 app = FastAPI(title="North star intake")
-replay: Replay = None  # type: ignore  (created at startup, once notify works)
-feeds: livefeeds.LiveFeeds | None = None
+setup: ProjectSetup = None  # type: ignore  (created at startup, once notify works)
 _subscribers: list[asyncio.Queue] = []
 _loop: asyncio.AbstractEventLoop | None = None
 _seed_warning: str | None = None
@@ -63,25 +57,14 @@ def notify(msg: dict) -> None:
 
 @app.on_event("startup")
 async def _startup() -> None:
-    global _loop, _seed_warning, replay, feeds
+    global _loop, _seed_warning, setup
     _loop = asyncio.get_running_loop()
-    feeds = livefeeds.LiveFeeds(store, notify, submit_text, DATA)
-    replay = Replay(store, DATA, PACKAGES, notify, _approve, feeds if PROJECT_FEEDS else None, enabled=MODE == "demo")
-    if MODE == "demo":                                     # presentation app: the replay drives the graph
-        feeds.gate = lambda: PROJECT_FEEDS and not replay.in_setup()   # no feed nodes while the replay is still adding the project's own
-        if store.empty() and replay.fresh:
-            await asyncio.to_thread(replay.goto, "setup")
-    else:                                                  # working project: no replay; feeds only in the full example
-        feeds.gate = lambda: PROJECT_FEEDS and replay.template == "full"
-        if store.empty() and replay.fresh:
-            await asyncio.to_thread(replay.start_project, os.environ.get("NORTHSTAR_TEMPLATE", "starter"))
-    _seed_warning = replay.warning
-    await asyncio.to_thread(replay.ensure_setup_nodes)     # e.g. building parts added to the seed after this project was set up
+    setup = ProjectSetup(store, DATA, notify)
+    if store.empty() and setup.fresh:                      # first start: set the project up from its template
+        await asyncio.to_thread(setup.start_project, os.environ.get("NORTHSTAR_TEMPLATE", "empty"))
+    _seed_warning = setup.warning
     await asyncio.to_thread(store.sweep)
     await asyncio.to_thread(analysis.load_active, store)   # approved rules from earlier analysis runs
-    await asyncio.to_thread(feeds.sync_custom)             # feeds people added earlier
-    if PROJECT_FEEDS and os.environ.get("FEEDS_ENABLED", "1").lower() not in ("0", "false", "no"):
-        feeds.start()   # polls weather, airspace, rules, city events on their cadences
     threading.Thread(target=pipeline.warm_up, args=(DATA / "warmup",), daemon=True).start()
     threading.Thread(target=pipeline.index_missing, args=(store, PACKAGES, notify), daemon=True).start()
     for it in store.items():  # anything interrupted by a restart
@@ -145,9 +128,9 @@ def state() -> dict:
     nodes, edges = store.nodes(), store.edges()
     return {"project": seed.PROJECT, "people": seed.PEOPLE, "node_types": NODE_TYPES, "edge_types": EDGE_TYPES,
             "nodes": nodes, "edges": edges, "parts": parts_rollup(nodes, edges), "items": [_public_item(i) for i in store.items()],
-            "events": store.events(), "replay": replay.status(),
-            "config": {**pipeline.available(), "seed_warning": _seed_warning, "mode": MODE, "folders": folders.available(), "folder_max": folders.max_files(), "demo_url": DEMO_URL if MODE != "demo" else None},
-            "feeds": feeds.snapshot() if feeds else None, "rules": store.rules(),
+            "events": store.events(), "setup": setup.status(),
+            "config": {**pipeline.available(), "seed_warning": _seed_warning, "folders": folders.available(), "folder_max": folders.max_files()},
+            "rules": store.rules(), "model": model3d.info(DATA),
             "analysis": {"model": analysis.model(), "running": _analysis_running.is_set()},
             "linking": _relinking.is_set()}
 
@@ -157,7 +140,7 @@ _analysis_running = threading.Event()
 
 
 class RuleAction(BaseModel):
-    by: str = "Sam"
+    by: str = "someone"
     reason: str = ""
 
 
@@ -196,7 +179,7 @@ def _rule_status(rule_id: str, status: str, a: RuleAction) -> dict:
 
 @app.post("/api/rules/{rule_id}/approve")
 def rule_approve(rule_id: str, a: RuleAction) -> dict:
-    """Make a proposed rule live: from now on it joins the effects checks for every approval and live feed."""
+    """Make a proposed rule live: from now on it joins the effects checks for every approval."""
     return _rule_status(rule_id, "active", a)
 
 
@@ -204,63 +187,6 @@ def rule_approve(rule_id: str, a: RuleAction) -> dict:
 def rule_dismiss(rule_id: str, a: RuleAction) -> dict:
     """Dismiss a proposal, or retire an active rule."""
     return _rule_status(rule_id, "retired", a)
-
-
-@app.get("/api/feeds")
-def feeds_status() -> dict:
-    """Live data monitors: site, last and next run per monitor, errors, demo scenarios."""
-    return feeds.snapshot()
-
-
-@app.post("/api/feeds/run")
-async def feeds_run(only: str = "") -> dict:
-    """Run monitors now (all, or a comma-separated list) instead of waiting for their cadence."""
-    names = [n.strip() for n in only.split(",") if n.strip()] or None
-    bad = [n for n in names or [] if n not in feeds.monitors]
-    if bad:
-        raise HTTPException(400, f"unknown monitors {bad}; choose from {sorted(feeds.monitors)}")
-    return await asyncio.to_thread(feeds.run, names)
-
-
-@app.post("/api/feeds/inject/{scenario}")
-async def feeds_inject(scenario: str, feed: str = "") -> dict:
-    """Demo: feed a canned change through the real path (e.g. thursday_unflyable, tfr_over_site, rule_change).
-    `feed` = the ref of a feed a person added, to raise it from that feed."""
-    try:
-        return await asyncio.to_thread(feeds.inject, scenario, feed or None)
-    except ValueError as e:
-        raise HTTPException(404, str(e))
-
-
-class NewFeed(BaseModel):
-    kind: str = "weather"                # weather | airspace | city | rules | space
-    title: str = ""
-    address: str = ""                    # empty = the project's site
-    window: dict = {}                    # {"start": "YYYY-MM-DD", "end": "YYYY-MM-DD"}; empty = the project's flight window
-    limits: dict = {}                    # e.g. {"max_wind_mph": 18}; empty = the project's limits
-    depends: list[str] = []              # node ids that depend on this feed
-    by: str = "Sam"
-
-
-@app.post("/api/feeds")
-async def feeds_add(f: NewFeed) -> dict:
-    """A person adds a live feed: a data_feed node with its own place, window and limits, its monitors started,
-    and "depends on" links from the nodes it should put at risk."""
-    try:
-        return await asyncio.to_thread(feeds.add_feed, f.kind, f.by, f.title, f.address, f.window, f.limits, f.depends)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    except RuntimeError as e:            # the address lookup could not be reached
-        raise HTTPException(502, str(e))
-
-
-@app.post("/api/feeds/{node_id}/remove")
-async def feeds_remove(node_id: str, a: RuleAction) -> dict:
-    """Remove a feed a person added (the built-in feeds stay)."""
-    try:
-        return await asyncio.to_thread(feeds.remove_feed, node_id, a.by, a.reason)
-    except ValueError as e:
-        raise HTTPException(404, str(e))
 
 
 @app.get("/api/events")
@@ -285,7 +211,7 @@ async def events() -> StreamingResponse:
 
 
 @app.post("/api/intake")
-async def intake(text: str = Form(""), author: str = Form("Sam"), modified: str = Form(""),
+async def intake(text: str = Form(""), author: str = Form("someone"), modified: str = Form(""),
                  files: list[UploadFile] = File(default=[])) -> dict:
     """A drop, a paste or a chat message. Each file becomes one item; text alone becomes one item;
     text sent with files is attached to them as the user's note."""
@@ -353,7 +279,7 @@ def _add_file_from_path(path: Path, filename: str, note: str, author: str, extra
 
 
 @app.post("/api/intake/folder")
-async def intake_folder(source: str = Form(...), author: str = Form("Sam"), text: str = Form("")) -> dict:
+async def intake_folder(source: str = Form(...), author: str = Form("someone"), text: str = Form("")) -> dict:
     """A Google Drive folder link, or the path of a folder on this machine: every file inside becomes its own item."""
     try:
         return folders.start(source, author, text, _add_file_from_path).public()
@@ -379,13 +305,6 @@ async def intake_folder_stop(job_id: str) -> dict:
     return job.public()
 
 
-def submit_text(text: str, author: str) -> str:
-    """Text intake from code (live feeds): same path as typing into the chat box."""
-    item_id = _new_text_item(text, author)
-    _start_processing(item_id)
-    return item_id
-
-
 class Link(BaseModel):
     target: str
     type: str
@@ -398,7 +317,7 @@ class Placement(BaseModel):
     type: str
     title: str | None = None
     links: list[Link] = []
-    by: str = "Sam"
+    by: str = "someone"
     reason: str = ""
 
 
@@ -448,7 +367,7 @@ def _approve(it: dict, type_: str, title: str, links: list[dict], by: str, reaso
 
 class AnswerIn(BaseModel):
     answer: str
-    by: str = "Sam"
+    by: str = "someone"
 
 
 @app.post("/api/items/{item_id}/answer")
@@ -531,52 +450,23 @@ def approve(item_id: str, p: Placement) -> dict:
     out = _approve(it, p.type, title, links, p.by, p.reason)
     if not links and len(store.nodes()) > 1:  # went in loose: find its connections against the graph as it is now
         _find_connections_soon()
-    if replay.item_id == item_id:            # approved by hand during a replay: that counts as the Forward press
-        replay.approved_by_hand(it, p.type, title, links)
     return out
-
-
-@app.post("/api/replay/forward")
-def replay_forward() -> dict:
-    try:
-        return replay.forward()
-    except ValueError as e:
-        raise HTTPException(409, str(e))
 
 
 @app.post("/api/project/new")
-async def project_new(template: str = "starter") -> dict:
-    """Working project only: wipe it and start again. template = empty | starter | full."""
+async def project_new(template: str = "empty") -> dict:
+    """Wipe the project and start it again. template = empty, or example (the nodes in seed.py)."""
     global _seed_warning
-    if MODE == "demo":
-        raise HTTPException(409, "This is the presentation app. Use Reset demo here; start projects in the working app.")
     try:
-        out = await asyncio.to_thread(replay.start_project, template)
+        out = await asyncio.to_thread(setup.start_project, template)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    _seed_warning = replay.warning
+    _seed_warning = setup.warning
     return out
 
 
-@app.post("/api/replay/goto")
-def replay_goto(to: str = "start") -> dict:
-    """Jump the replay: to=start is the empty project, to=setup is the project set up before the story."""
-    try:
-        return replay.goto(to)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-
-
-@app.post("/api/replay/back")
-def replay_back() -> dict:
-    try:
-        return replay.back()
-    except ValueError as e:
-        raise HTTPException(409, str(e))
-
-
 class Dismiss(BaseModel):
-    by: str = "Sam"
+    by: str = "someone"
     reason: str = ""
 
 
@@ -675,7 +565,7 @@ def neighbours(node_id: str, direction: str = "any", depth: int = 2) -> dict:
 
 class NewProject(BaseModel):
     name: str
-    by: str = "Sam"
+    by: str = "someone"
 
 
 @app.post("/api/projects")
@@ -705,7 +595,7 @@ async def project_start(project_id: str) -> dict:
 
 
 class DeleteProject(BaseModel):
-    by: str = "Sam"
+    by: str = "someone"
 
 
 @app.post("/api/projects/{project_id}/delete")
@@ -729,6 +619,44 @@ def project_list() -> dict:
     return {"current": seed.PROJECT["id"], "projects": projects.listing(seed.PROJECT["id"])}
 
 
+# ---------------------------------------------------------------- the 3D model (model3d.py)
+@app.post("/api/model")
+async def model_upload(file: UploadFile = File(...), by: str = Form("someone")) -> dict:
+    """Upload the project's 3D model (.glb exported from Rhino). It replaces the previous model."""
+    try:
+        meta = await asyncio.to_thread(model3d.save, DATA, file.filename or "", file.file, by)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    store.log(by, "model.uploaded", f"3D model uploaded: {meta['name']}", payload={"bytes": meta["bytes"]})
+    notify({"type": "model", "uploaded_at": meta["uploaded_at"]})
+    return meta
+
+
+@app.get("/api/model")
+def model_file():
+    if not model3d.info(DATA):
+        raise HTTPException(404, "No 3D model has been uploaded yet")
+    return FileResponse(model3d.folder(DATA) / "model.glb", media_type="model/gltf-binary", headers={"Cache-Control": "no-cache"})
+
+
+class ModelParts(BaseModel):
+    names: list[str] = []
+    by: str = "someone"
+
+
+def _embed_cards(texts: list[str]):
+    return pipeline.embeddings.embed(texts, kind="document"), pipeline.embeddings.model_id()
+
+
+@app.post("/api/model/components")
+async def model_components(m: ModelParts) -> dict:
+    """The viewer found these named groups in the model: give each one a building-part node if it has none."""
+    created = await asyncio.to_thread(model3d.register, store, m.names[:2000], m.by, _embed_cards)
+    if created:
+        notify({"type": "graph", "reset": False})
+    return {"created": created}
+
+
 @app.get("/api/brief")
 def design_brief() -> dict:
     """Draft design brief in Markdown, written from the live record (no model call). For the Client tab."""
@@ -742,7 +670,7 @@ class EdgeIn(BaseModel):
     reason: str = ""
     confidence: float = 1.0
     origin: str = "user"             # "jev" when a suggestion is accepted unchanged
-    by: str = "Sam"
+    by: str = "someone"
 
 
 def _edge_nodes(e: EdgeIn, need_type: bool = True) -> tuple[dict, dict]:
@@ -810,16 +738,11 @@ def item_image(item_id: str):
 
 @app.post("/api/reset")
 async def reset() -> dict:
-    """Demo helper: wipe the graph and history, reload the example project."""
+    """Wipe the graph and history and start the project again from the template it was last started from."""
     global _seed_warning
-    if MODE == "demo":
-        await asyncio.to_thread(replay.goto, "setup")      # the project as planned, before the story steps
-    else:
-        await asyncio.to_thread(replay.start_project, replay.template)   # the working project, from its template again
-    _seed_warning = replay.warning
-    await asyncio.to_thread(feeds.sync_custom)             # added feeds went with the old graph
+    await asyncio.to_thread(setup.start_project, setup.template)
+    _seed_warning = setup.warning
     return {"ok": True, "warning": _seed_warning}
-
 
 # ---------------------------------------------------------------- other projects through this address
 # Each project is its own copy of the app on its own port. Through one shared link (a tunnel to this port) only
@@ -850,7 +773,19 @@ async def pass_to_project(project_id: str, path: str, request: Request):
     return StreamingResponse(r.aiter_raw(), status_code=r.status_code, headers=out, background=BackgroundTask(r.aclose))
 
 
-WEB = HERE.parent / "web"                   # the phased front end (src/web); this page stays as the graph and dev console
-if WEB.is_dir():
-    app.mount("/app", StaticFiles(directory=WEB, html=True), name="web")
-app.mount("/", StaticFiles(directory=HERE / "static", html=True), name="static")
+@app.get("/", include_in_schema=False)
+def home() -> RedirectResponse:
+    return RedirectResponse("app/")
+
+
+@app.middleware("http")
+async def _fresh_page(request: Request, call_next):
+    """The page's files change whenever the code changes: make browsers check for a new copy every time."""
+    response = await call_next(request)
+    if request.url.path.startswith("/app"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+WEB = HERE.parent / "web"                   # the page (src/web): plain HTML, CSS and JavaScript, no build step
+app.mount("/app", StaticFiles(directory=WEB, html=True), name="web")

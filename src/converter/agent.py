@@ -135,7 +135,7 @@ def _parse_json(text: str) -> dict:
 
 
 # ---------------------------------------------------------------- 1. interpret the prompt
-INTERPRET_SYSTEM = """You prepare files for a content extractor (drone-survey / architecture projects).
+INTERPRET_SYSTEM = """You prepare files for a content extractor (architecture projects).
 The user gives ONE free-text prompt and some files. Work out, for each file, the facts a person would
 otherwise type into a form. Be literal: only state what the prompt or filenames support.
 
@@ -191,7 +191,7 @@ Return JSON: {"mode": "note"|"research"|"links", "title": str (short, specific),
  "note_text": str|null, "author": str|null, "author_role": "client"|"project lead"|"team"|"contractor"|"consultant"|"me"|null,
  "channel": "email"|"teams"|"slack"|"meeting"|"site"|"whatsapp"|null, "project": str|null}"""
 
-RESEARCH_SYSTEM = """You research for a drone-survey / architecture project team. Use the web results.
+RESEARCH_SYSTEM = """You research for an architecture project team. Use the web results.
 Write a concise, factual brief in Markdown: what the answer is, the specific rules / numbers / dates that matter,
 and what the team should check or decide. Cite sources inline as [n] matching the numbered source list you are
 given via citations. Say clearly when something is uncertain or varies by location. No filler."""
@@ -301,7 +301,7 @@ def text_intake(prompt: str, dest_dir: Path) -> tuple[list[tuple[Path, str]], li
 
 
 # ---------------------------------------------------------------- 3. understand a package
-UNDERSTAND_SYSTEM = """You are the reading layer of a content converter for drone-survey and architecture projects.
+UNDERSTAND_SYSTEM = """You are the reading layer of a content converter for architecture projects.
 A local converter has already extracted a file into text chunks and images (page renders, model views,
 photos, markup regions, keyframes). Metadata alone is not useful: pull out the MEANINGFUL content of THIS
 file, clean and self-contained, with a pointer back to where it came from.

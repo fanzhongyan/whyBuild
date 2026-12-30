@@ -1,12 +1,12 @@
 """Example projects: one copy of the app per project, each with its own port, database and data folder.
 
-    projects.json      the list: id, name, seed file, port, database, starting template, live feeds on or off
+    projects.json      the list: id, name, seed file, port, database, starting template
     data/projects.local.json   projects people created from the page ("Add new project"); same shape, not in git
     ./run_project.sh   start one (it calls `projects.py env <id>` for the settings)
     GET /api/projects  the list for the project menu in the page, with which ones are running
 
-A project's seed file has the same shape as seed.py (PROJECT, PEOPLE, NODES, EDGES) and may add PARTS,
-PART_EDGES, SCENARIO (its replay story) and STARTER_REFS. seed.py loads it when NORTHSTAR_PROJECT is set.
+A project's seed file has the same shape as seed.py (PROJECT, PEOPLE, NODES, EDGES).
+seed.py loads it when NORTHSTAR_PROJECT is set.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_ID = "east-tower"
+DEFAULT_ID = "whybuild"
 
 
 LOCAL = HERE / "data" / "projects.local.json"        # projects created from the page; data/ is git-ignored
@@ -92,7 +92,7 @@ def create(name: str, people: list[dict], kind: str = "") -> dict:
         f'"""Project created from the page on {time.strftime("%Y-%m-%d")}. It starts empty; everything is added in the app."""\n'
         f"PROJECT = {{'id': {pid!r}, 'name': {name!r}}}\nPEOPLE = {people!r}\nNODES = []\nEDGES = []\n")
     p = {"id": pid, "name": name, "kind": kind or "New project", "seed": f"data/projects/{pid}/seed.py", "port": port,
-         "database": "drone_" + pid.replace("-", "_"), "template": "empty", "feeds": False, "created": True}
+         "database": "whybuild_" + pid.replace("-", "_"), "template": "empty", "created": True}
     LOCAL.write_text(json.dumps(_read(LOCAL) + [p], indent=1))
     return p
 
@@ -130,7 +130,7 @@ def delete(project_id: str) -> dict:
         if entry(project_id):
             raise ValueError("This project is one of the built-in examples and cannot be deleted from the page")
         raise LookupError(f"No project “{project_id}”")
-    if not (p.get("created") and re.fullmatch(r"[a-z0-9-]+", p["id"]) and re.fullmatch(r"drone_[a-z0-9_]+", p["database"])):
+    if not (p.get("created") and re.fullmatch(r"[a-z0-9-]+", p["id"]) and re.fullmatch(r"whybuild_[a-z0-9_]+", p["database"])):
         raise ValueError(f"“{p['name']}” was not created from the page and cannot be deleted from it")
     LOCAL.write_text(json.dumps([x for x in local if x["id"] != project_id], indent=1))
     with (HERE / "data" / "deleted-projects.log").open("ab") as f:
@@ -165,7 +165,7 @@ def purge(p: dict) -> None:
 
 
 def _database_url(name: str) -> str:
-    base = os.environ.get("DATABASE_BASE", "postgresql://drone:drone@localhost:5433/")
+    base = os.environ.get("DATABASE_BASE", "postgresql://whybuild:whybuild@localhost:5433/")
     return base.rstrip("/") + "/" + name
 
 
@@ -185,7 +185,7 @@ def env(project_id: str) -> dict:
         raise SystemExit(f"Project '{project_id}' needs its seed file, which is not on disk: {seed_path(p)}")
     out = {"NORTHSTAR_PROJECT": p["id"], "PORT": str(os.environ.get("PORT") or p["port"]),
            "DATABASE_URL": os.environ.get("DATABASE_URL") or _database_url(p["database"]),
-           "NORTHSTAR_TEMPLATE": p.get("template", "starter"), "FEEDS_ENABLED": "1" if p.get("feeds") else "0"}
+           "NORTHSTAR_TEMPLATE": p.get("template", "empty")}
     if p["id"] != DEFAULT_ID:                       # the default project keeps the plain data/ folder it always had
         out["NORTHSTAR_DATA"] = os.environ.get("NORTHSTAR_DATA") or str(HERE / "data" / p["id"])
     return out

@@ -162,7 +162,7 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
 
 if __name__ == "__main__":
     # Smoke test: python api/embeddings.py
-    docs = ["Wind forecast: gusts to 30 mph Thursday, flights grounded.",
+    docs = ["Structures: the level 3 transfer slab needs to be 350 mm deep.",
             "Curtain wall RFI #12: confirm mullion spacing on level 14.",
             "Lunch order for the site team on Friday."]
     q = embed("can we fly in high wind?", kind="query")[0]

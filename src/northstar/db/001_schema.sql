@@ -31,7 +31,7 @@ CREATE TABLE projects (
     name        text NOT NULL,
     description text,
     pack        text,                                   -- use-case pack, e.g. 'nyc-facade-survey'
-    settings    jsonb NOT NULL DEFAULT '{}',            -- flight limits, autonomy overrides
+    settings    jsonb NOT NULL DEFAULT '{}',            -- project limits, autonomy overrides
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 
@@ -59,7 +59,7 @@ INSERT INTO node_types (type, family, states) VALUES
     ('blocker',     'work',        '{open,waiting,done}'),
     ('constraint',  'evidence',    '{active,changed,expired}'),
     ('document',    'evidence',    '{placed,floating}'),
-    ('entity',      'registry',    '{active,retired}'),            -- drones, people, sites, permits; shared
+    ('entity',      'registry',    '{active,retired}'),            -- people, sites, consultants, permits; shared
     ('analysis',    'computation', '{current,stale,failed}'),
     ('observation', 'evidence',    '{new,confirmed,dismissed}');
 
@@ -67,7 +67,7 @@ CREATE TABLE nodes (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     project_id     text REFERENCES projects,            -- NULL only for shared entities (G5)
     type           text NOT NULL REFERENCES node_types,
-    ref            text,                                -- human handle: 'D-014', 'DRONE-4A'
+    ref            text,                                -- human handle: 'D-014', 'LEVEL-3'
     title          text NOT NULL,
     status         text NOT NULL DEFAULT 'confirmed' CHECK (status IN ('candidate', 'confirmed', 'dismissed')),   -- G4
     state          text NOT NULL,                       -- per-type state machine, checked by trigger below
@@ -78,7 +78,7 @@ CREATE TABLE nodes (
     lead_time_days int,
     valid_from     timestamptz,
     valid_to       timestamptz,
-    phase          text,                                -- proposal | scope | site_visit | mobilization | permitting | flight | processing | delivery
+    phase          text,                                -- e.g. brief | concept | schematic | design_development | permitting | construction_documents | construction
     tags           text[] NOT NULL DEFAULT '{}',
     data           jsonb NOT NULL DEFAULT '{}',         -- free field (G2)
     placed         boolean NOT NULL DEFAULT true,       -- false = floating node on the canvas
@@ -100,7 +100,7 @@ END $$;
 CREATE TRIGGER nodes_state_check BEFORE INSERT OR UPDATE OF state, type ON nodes
     FOR EACH ROW EXECUTE FUNCTION check_node_state();
 
--- entity registry aliases (A3): "drone 4a" -> DRONE-4A
+-- entity registry aliases (A3): "level 3" -> LEVEL-3
 CREATE TABLE entity_aliases (
     entity_node_id bigint NOT NULL REFERENCES nodes,
     alias          text NOT NULL,                       -- stored lower-case
@@ -168,7 +168,7 @@ CREATE TABLE chunks (
 CREATE INDEX chunks_embedding ON chunks USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX chunks_model ON chunks (embedding_model);
 
--- names found in a version (rfi-012, level-6, 'drone 4a'), resolved to registry entities when possible
+-- names found in a version (rfi-012, level-6, 'core wall'), resolved to registry entities when possible
 CREATE TABLE mentions (
     node_version_id bigint NOT NULL REFERENCES node_versions,
     kind            text NOT NULL,
@@ -301,7 +301,7 @@ CREATE TABLE commitments (
     project_id  text NOT NULL REFERENCES projects,
     source      text,                                   -- Slack permalink
     owner_id    text REFERENCES users,
-    text        text NOT NULL,                          -- "I'll send the flight plan tomorrow"
+    text        text NOT NULL,                          -- "I'll send the structural markups tomorrow"
     due         timestamptz,
     relates_to  bigint[] NOT NULL DEFAULT '{}',
     state       text NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'done', 'lapsed'))
@@ -310,7 +310,7 @@ CREATE TABLE commitments (
 -- ---------------------------------------------------------------- sources and analyses (Sharare/plan.md §3, §7, §8)
 CREATE TABLE sources (
     node_id             bigint PRIMARY KEY REFERENCES nodes,     -- usually a data_feed node
-    connector           text NOT NULL,                  -- 'http:nws', 'mcp:slack', 'inbox', 'replay'
+    connector           text NOT NULL,                  -- 'http:nws', 'mcp:slack', 'inbox'
     config              jsonb NOT NULL DEFAULT '{}',
     refresh_policy      text NOT NULL CHECK (refresh_policy IN ('static', 'periodic', 'on_upload', 'stream')),
     cron                text,                           -- tightens near events (Ryan's data feed rule)

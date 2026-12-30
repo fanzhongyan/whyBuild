@@ -2,7 +2,7 @@
 
 Serves Google's open `google/embeddinggemma-2` model over HTTP with API keys. Text, images, video and audio all land in **one 768-dim vector space**, so any of them compare directly. `api/embeddings.py` and the northstar app call it when `EMBEDDING_PROVIDER=local`.
 
-Ryan's Mac normally hosts it at `http://10.70.4.24:8000` (the Wi-Fi address; it changes if the Mac reconnects). Follow this guide to run your own copy on another computer.
+It is optional: whyBuild uses OpenRouter's hosted embeddings by default. Follow this guide to run your own copy.
 
 ## Set it up on a new computer
 

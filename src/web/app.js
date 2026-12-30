@@ -1,5 +1,5 @@
-/* YBuild front end: the AeroGraph design (aero.css) on the live north star API.
-   No build step. Five pages by hash: #overview #client #pm #pilot #data. Add ?presenter for the demo controls.
+/* whyBuild front end: the AeroGraph design (aero.css) on the live north star API.
+   No build step. Pages by hash: #overview #client #pm #pilot (the team's knowledge network) #data.
    Everything shown comes from GET /api/state; the page re-reads it whenever /api/events says something changed. */
 (() => {
 'use strict';
@@ -7,24 +7,24 @@
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const PRESENTER = new URLSearchParams(location.search).has('presenter');
-const TABS = [['overview', 'Overview'], ['client', 'Client'], ['pm', 'PM'], ['pilot', 'Expert']];   // the Parking lot tab is now the + Add drawer (drop files anywhere)
-const CRUMB = {overview: 'Overview', client: 'Client view', pm: 'Knowledge canvas', pilot: 'Expert view'};
+const TABS = [['overview', 'Overview'], ['client', '3D viewer'], ['pm', 'Node Mapper'], ['pilot', 'Decision Tree']];   // the Parking lot tab is now the + Add drawer (drop files anywhere)
+const CRUMB = {overview: 'Overview', client: '3D viewer', pm: 'Node Mapper', pilot: 'Decision Tree'};
 
 /* The design groups nodes by domain; the back end types them by lifecycle (decision, blocker, ...).
    Both are shown: the type is the card's "kind", the domain is worked out from tags and wording. */
 const CATS = {
-  requirements: {label: 'Requirements', c: '#7F88D9', k: ['client', 'scope', 'rfi', 'deliverable', 'requirement', 'proceed', 'estimate', 'brief', 'contract']},
-  site:         {label: 'Site',         c: '#57A8A4', k: ['site', 'facade', 'tower', 'roof', 'elevation', 'building', 'mullion', 'podium']},
-  regulatory:   {label: 'Regulatory',   c: '#BD7EC8', k: ['permit', 'regulation', 'rule', 'faa', 'tfr', 'airspace', 'laanc', 'dhs', 'nypd', 'approval', 'authorization', 'register']},
-  weather:      {label: 'Weather',      c: '#67A6DB', k: ['weather', 'wind', 'forecast', 'storm', 'gust', 'rain']},
-  safety:       {label: 'Safety',       c: '#E5A368', k: ['safety', 'risk', 'hazard', 'insurance', 'maintenance', 'crew', 'interference']},
-  technical:    {label: 'Technical',    c: '#6E8DDD', k: ['drone', 'equipment', 'gps', 'photogrammetry', 'metadata', 'sensor', 'camera', 'compass', 'model', 'flight-plan']},
-  schedule:     {label: 'Schedule',     c: '#D78091', k: ['schedule', 'flight', 'date', 'thursday', 'deadline', 'window', 'week']},
+  requirements: {label: 'Brief',        c: '#7F88D9', k: ['client', 'brief', 'scope', 'program', 'programme', 'requirement', 'deliverable', 'contract', 'rfi', 'proceed']},
+  site:         {label: 'Site',         c: '#57A8A4', k: ['site', 'context', 'plot', 'parcel', 'topography', 'existing', 'survey', 'neighbour', 'neighbor', 'access']},
+  regulatory:   {label: 'Codes',        c: '#BD7EC8', k: ['zoning', 'code', 'permit', 'regulation', 'planning', 'approval', 'egress', 'fire', 'accessibility', 'setback', 'far']},
+  design:       {label: 'Design',       c: '#E5A368', k: ['concept', 'design', 'option', 'scheme', 'massing', 'layout', 'plan', 'facade', 'elevation', 'section', 'material', 'detail', 'model', 'building-part']},
+  technical:    {label: 'Engineering',  c: '#6E8DDD', k: ['structure', 'structural', 'mep', 'mechanical', 'hvac', 'electrical', 'plumbing', 'envelope', 'consultant', 'energy', 'sustainability']},
+  cost:         {label: 'Cost',         c: '#67A6DB', k: ['budget', 'cost', 'fee', 'estimate', 'quote', 'price']},
+  schedule:     {label: 'Schedule',     c: '#D78091', k: ['schedule', 'date', 'deadline', 'milestone', 'phase', 'review', 'meeting', 'week', 'submission']},
 };
 const CAT_ORDER = Object.keys(CATS);
 const UNCL = '#8FA3B8';
-const TYPE_CAT = {constraint: 'safety', data_feed: 'technical', deliverable: 'requirements', blocker: 'safety', document: 'requirements',
-                  entity: 'site', event: 'schedule', discovery: 'site', decision: 'schedule'};
+const TYPE_CAT = {constraint: 'regulatory', data_feed: 'technical', deliverable: 'requirements', blocker: 'schedule', document: 'requirements',
+                  entity: 'site', event: 'schedule', discovery: 'design', decision: 'design'};
 const TYPE_LABEL = {decision: 'Decision', discovery: 'Discovery', event: 'Event', data_feed: 'Live feed', deliverable: 'Deliverable',
                     blocker: 'Blocker', constraint: 'Constraint', document: 'Document', entity: 'Entity'};
 const TYPE_ICON = {decision: '◆', discovery: '✦', event: '◷', data_feed: '≋', deliverable: '▣', blocker: '⊘', constraint: '⊟', document: '▤', entity: '●'};
@@ -41,9 +41,9 @@ const CW = 202, CH = 114, COL = 318, ROW = CH + 46;
 let S = null;            // last /api/state
 let D = null;            // derived from S
 let live = false, dirty = false;
-const ui = {tab: 'overview', sel: null, mode: 'tree', off: new Set(), q: '', view: null, pos: {}, ask: {}, who: 'Mary', adding: false,
-            search: null, link: null, detail: {}, busy: false, intake: false, feed: null, picked: new Set(), batch: null, batchErr: {}, addMenu: false, jobs: []};
-try { ui.who = localStorage.getItem('yb.who') || 'Mary'; } catch {}
+const ui = {tab: 'overview', sel: null, mode: 'tree', off: new Set(), q: '', view: null, pos: {}, ask: {}, who: 'Project architect', adding: false,
+            search: null, link: null, detail: {}, busy: false, intake: false, picked: new Set(), batch: null, batchErr: {}, addMenu: false, jobs: []};
+try { ui.who = localStorage.getItem('yb.who') || ui.who; } catch {}
 
 /* ------------------------------------------------------------------ data */
 /* Reached as /p/<project id>/app/ when another project is opened through one shared link: every request then
@@ -130,12 +130,12 @@ function render() {
   const y = window.scrollY, gate = UIX.gated(), tab = gate ? 'overview' : ui.tab;   // UIX: until the survey is answered it is the only page
   const counts = {pm: D.flagged.length};
   secN = 0;
-  UIX.sync(S, D);
+  UIX.sync(S, D); VIEW.sync(S, D);
   const page = UIX.page(tab) || {overview, client, pm, pilot}[tab]();   // UIX: onboarding can stand in for the Overview
   $('#root').innerHTML = `<div class="app light tab-${tab} view-${tab === 'pm' ? 'pm' : 'monitor'} ${UIX.inNet() ? 'net-on' : ''} ${gate ? 'ob-gate' : ''}">
   <header class="topbar">
     <a class="brand" href="#overview" style="text-decoration:none;display:flex;align-items:center;gap:14px">
-      <img src="logo.png" alt="YBuild" style="height:26px;width:auto;display:block">
+      <img src="logo.png" alt="whyBuild" style="height:26px;width:auto;display:block">
       <span class="brand-sub" style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)">Decision record</span>
     </a>
     <nav class="crumbs"><span>Projects</span><span class="sl">›</span><b>${esc(S.project.name)}</b><span class="sl">›</span><span>${CRUMB[tab]}</span></nav>
@@ -151,19 +151,17 @@ function render() {
           <button role="menuitem" data-act="intake" class="sep"><b>Waiting to be placed${D.open.length ? ` · ${D.open.length}` : ''}</b><small>Review what has been read</small></button>
         </div>` : ''}</div>
       <span class="live ${live ? '' : 'off'}" id="live"><i></i>${live ? 'Live' : 'Offline'}</span>
-      <label class="who">As <select data-change="who">${S.people.filter(p => p.role !== 'client').map(p => `<option ${p.name === ui.who ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-      <div class="clock"><span class="clock-t" id="clock">${clock()}</span><span class="clock-z">New York</span></div>
+      <div class="clock"><span class="clock-t" id="clock">${clock()}</span><span class="clock-z">Local time</span></div>
     </div>
   </header>
-  ${PRESENTER ? presenterBar() : ''}
   ${page}
   ${intakeDrawer()}
   ${UIX.modal()}
   </div>`;
   if (tab === 'pm') mountCanvas(); else window.scrollTo(0, y);
-  UIX.afterRender();
+  UIX.afterRender(); VIEW.afterRender();
 }
-const clock = () => new Date().toLocaleTimeString('en-US', {timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false});
+const clock = () => new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false});
 setInterval(() => { const c = $('#clock'); if (c) c.textContent = clock(); }, 20000);
 
 /* Example projects each run as their own copy of the app (src/northstar/projects.json). The menu jumps to the
@@ -208,38 +206,11 @@ async function pickProject(sel) {
   } catch (err) { toast(err.message); }
 }
 
-function presenterBar() {
-  const sc = (S.feeds && S.feeds.scenarios) || [];
-  const names = Array.isArray(sc) ? sc.map(x => x.id || x) : Object.keys(sc);
-  const r = S.replay || {}, cap = r.caption || {};
-  return `<div class="presenter"><b>Presenter</b>
-    <button data-act="goto" data-id="start" title="Empty project">⏮ Empty</button><button data-act="goto" data-id="setup" title="Project as planned, before the story">Set up</button>
-    <button data-act="replay" data-id="back">◂ Back</button><button data-act="replay" data-id="forward">Forward ▸</button>
-    <span class="dim">${r.pos ?? 0} of ${r.total ?? 0}</span>
-    <span style="flex:1 1 260px;min-width:0"><b style="text-transform:none;letter-spacing:0;font-size:13px">${esc(cap.title || '')}</b> <span class="dim">${esc(cap.story || '')}</span>${r.error ? ` <span class="flag bad">${esc(r.error)}</span>` : ''}</span>
-    <select data-change="inject"><option value="">Simulate a change…</option>${names.map(n => `<option value="${esc(n)}">${esc(String(n).replace(/_/g, ' '))}</option>`).join('')}</select>
-    <button data-act="feedsrun" title="Poll every live feed now">Check feeds</button>
-    <button data-act="reset">Reset</button></div>`;
-}
-
 /* ------------------------------------------------------------------ building (state.parts: a level rolled up from the nodes linked to each part) */
-function buildingSVG(only) {
-  const parts = {}; for (const p of S.parts || []) parts[p.part] = p;
-  const fill = k => { const p = parts[k]; if (!p) return '#f4f4f2'; if (only && only !== k) return '#ececea'; return LEVEL[p.level] || '#fff'; };
-  const g = (k, shape) => { const p = parts[k]; return `<g ${p ? `data-act="sel" data-id="${p.id}" style="cursor:pointer"` : ''}><title>${esc(p ? `${p.title}: ${LEVEL_WORD[p.level]}` : k)}</title>${shape.replace('/>', ` fill="${fill(k)}" stroke="#0a0a0a" stroke-width="1.2" stroke-linejoin="round"/>`)}</g>`; };
-  const lines = []; for (let y = 96; y < 250; y += 14) lines.push(`<path d="M60 ${y + 8}L120 ${y + 20}L180 ${y + 8}" fill="none" stroke="#0a0a0a" stroke-opacity=".13"/>`);
-  return `<svg viewBox="0 0 240 320" role="img" aria-label="Building, coloured by what is open on each part" style="display:block;width:100%;height:100%">
-    ${g('roof', '<path d="M60 44L120 32L180 44L120 56Z"/>')}
-    ${g('upper', '<path d="M60 44L120 56L180 44L180 100L120 112L60 100Z"/>')}
-    ${g('north', '<path d="M60 100L120 112L120 262L60 250Z"/>')}
-    ${g('east', '<path d="M120 112L180 100L180 250L120 262Z"/>')}
-    ${g('entrance', '<path d="M40 252L120 268L200 252L200 280L120 296L40 280Z"/>')}
-    <path d="M120 56V112" stroke="#0a0a0a" stroke-opacity=".3"/>${lines.join('')}</svg>`;
-}
 function partTiles() {
   const ps = S.parts || [];
   if (!ps.length) return `<p class="ed-empty">No building parts are in the record yet.</p>`;
-  return `<div class="ed-tiles">${ps.map(p => `<button class="ed-tile" data-act="sel" data-id="${p.id}"><span class="frame" style="display:block;padding:10px">${buildingSVG(p.part)}</span>
+  return `<div class="ed-tiles">${ps.map(p => `<button class="ed-tile" data-act="sel" data-id="${p.id}">
     <span class="t" style="font-size:15px">${esc(p.title)}</span><span class="ed-meta ${p.level === 'red' ? 'flag bad' : p.level === 'amber' ? 'flag' : ''}">${p.open ? `${p.open} open` : 'Nothing open'} · ${p.linked.length} linked</span></button>`).join('')}</div>
     <div class="ed-key"><span><i class="ed-glyph" style="background:${LEVEL.red};border-color:${LEVEL.red}"></i>At risk or blocked</span><span><i class="ed-glyph" style="background:${LEVEL.amber};border-color:${LEVEL.amber}"></i>Being looked at</span><span><i class="ed-glyph"></i>Nothing open</span></div>`;
 }
@@ -259,7 +230,7 @@ function rulesBlock() {
       ${r.status === 'proposed' ? `<button class="ed-link plain" data-act="rule" data-id="${esc(r.id)}" data-what="approve">Approve</button><button class="ed-link dim" data-act="rule" data-id="${esc(r.id)}" data-what="dismiss">Dismiss</button>`
         : `<button class="ed-link dim" data-act="rule" data-id="${esc(r.id)}" data-what="dismiss">Retire</button>`}</span>
       <span class="sub">${esc(r.describe || '')}</span>${r.why ? `<span class="sub"><span class="ed-meta">Why</span> ${esc(r.why)}</span>` : ''}</li>`;
-  return `${prop.length || act.length ? `<ul class="ed-rows">${[...prop, ...act].map(row).join('')}</ul>` : `<p class="ed-empty">No rules yet. Rules decide what else gets flagged when something is accepted or a feed changes.</p>`}
+  return `${prop.length || act.length ? `<ul class="ed-rows">${[...prop, ...act].map(row).join('')}</ul>` : `<p class="ed-empty">No rules yet. Rules decide what else gets flagged when something is accepted.</p>`}
     <div style="margin-top:22px;display:flex;gap:20px;align-items:center;flex-wrap:wrap"><button class="ed-cta" data-act="suggest" ${running ? 'disabled' : ''}>${running ? 'Reading the record…' : 'Suggest rules'}</button>
     <span class="ed-meta" style="text-transform:none;letter-spacing:0;max-width:60ch;line-height:1.4">Reads this project's graph and history with ${esc((S.analysis && S.analysis.model) || 'the analysis model')} and proposes up to three rules. About a minute. Nothing changes until a rule is approved.</span></div>`;
 }
@@ -362,9 +333,8 @@ function overview() {
   const again = D.flagged.filter(n => n.type === 'decision').length;
   const lede = D.flagged.length
     ? `${D.flagged.length} ${D.flagged.length === 1 ? 'thing needs' : 'things need'} another look${again ? `, ${again} of them ${again === 1 ? 'a decision' : 'decisions'} already made` : ''}.${last ? ` Latest cause: ${last.title}.` : ''}`
-    : S.nodes.length ? 'Nothing is flagged. Every decision still rests on what it was decided on.' : 'An empty project. Add the first thing with + Add, or press Forward in the presenter bar.';
+    : S.nodes.length ? 'Nothing is flagged. Every decision still rests on what it was decided on.' : 'An empty project. Add the first thing with + Add: a brief, a drawing, a note from a meeting.';
   const recent = [...D.events].reverse().filter(e => e.kind !== 'project.seeded').slice(0, 6);
-  const feeds = feedDays();
   return `<main class="ed-page">
   <header class="ov-hero"><span class="ed-meta">${esc(S.project.id)} · Living decision record</span>
     <h1 class="ed-display">${esc(S.project.name)}</h1>
@@ -378,67 +348,15 @@ function overview() {
   </section>
   ${section('01', 'Review', D.open.length ? `${batchBar()}<ul class="ed-rows">${D.open.map(i => itemRow(i, false)).join('')}</ul>` : `<p class="ed-empty">Nothing is waiting. Drop a file anywhere, or press + Add, and it will be read, placed and shown here before anything changes.</p>`, 'New information, placed by the agent. Nothing joins the record until someone accepts it.')}
   ${section('02', 'Another look', D.flagged.length ? `<div class="ed-rows">${D.flagged.map(flaggedRow).join('')}</div>` : `<p class="ed-empty">No decision, deliverable or event is at risk.</p>`, 'What a change put at risk, blocked or re-opened, and why.')}
-  ${section('03', 'Building', partTiles(), 'Each part lights up from what is open on the things linked to it.')}
+  ${(S.parts || []).length ? section('03', 'Building', partTiles(), 'Each part lights up from what is open on the things linked to it.') : ''}
   ${section('03', 'What changed', recent.length ? `<ul class="ed-rows">${recent.map(e => eventRow(e)).join('')}</ul>` : `<p class="ed-empty">No changes since the project was set up.</p>`)}
-  ${section('04', 'Ask the record', askBlock('project', 'Why is Thursday’s flight at risk?', true), 'Answers come only from the record and cite the nodes they rest on.')}
+  ${section('04', 'Ask the record', askBlock('project', 'What is still open before the design review?', true), 'Answers come only from the record and cite the nodes they rest on.')}
   ${section('05', 'Project map', `<div class="ed-cols">${CAT_ORDER.map(c => { const ns = S.nodes.filter(n => D.cat[n.id] === c);
       return `<div class="ed-col"><span class="ed-meta">${CATS[c].label} · ${ns.length}</span>${ns.map(n => `<button class="ed-item" data-act="sel" data-id="${n.id}"><span class="t">${esc(n.title)}</span><span class="ed-meta ${FLAG[n.status] ? 'flag' : ''}">${esc(TYPE_LABEL[n.type] || n.type)} · ${esc(statusLabel(n))}</span></button>`).join('')}</div>`; }).join('')}</div>`)}
-  ${section('06', 'Live feeds', feeds.html, 'Monitors that watch the outside world and raise a change when it touches the record.')}
   ${section('07', 'Rules', rulesBlock(), 'What the record has learned to watch for. Suggested by the analysis loop, approved by a person.')}
   ${UIX.retake()}
   ${foot()}</main>`;
 }
-function feedDays() {
-  const mons = (S.feeds && S.feeds.monitors) || {}, by = {};
-  for (const [name, m] of Object.entries(mons)) (by[m.feed] ||= []).push({name, ...m});
-  const keys = Object.keys(by);
-  if (!keys.length) return {html: `<p class="ed-empty">No live feeds are running.</p>${feedAdd()}`};
-  const html = `<div class="ed-week" style="grid-template-columns:repeat(${Math.min(keys.length, 7)},minmax(0,1fr))">${keys.map(k => {
-    const node = S.nodes.find(n => n.ref === k), ok = by[k].every(m => m.ok), flagged = node && (FLAG[node.status] || node.status === 'changed');
-    const lastRun = Math.max(...by[k].map(m => m.last_run || 0));
-    return `<div class="ed-day"><span class="ed-meta">${by[k].length} monitor${by[k].length > 1 ? 's' : ''}</span><b style="font-size:clamp(17px,1.6vw,24px);line-height:1.1">${esc(node ? node.title.replace(/ feed.*$/i, '') : k)}</b>
-      <span class="ed-glyph ${!ok ? 'bad' : flagged ? 'warn' : 'ok'}"></span><small>${!ok ? esc(by[k].find(m => !m.ok).error || 'Not reachable') : flagged ? 'Raised a change' : 'No change'}${lastRun ? '<br>checked ' + when(lastRun) : ''}</small></div>`; }).join('')}</div>
-    <div class="ed-key"><span><i class="ed-glyph ok"></i>No change</span><span><i class="ed-glyph warn"></i>Raised a change</span><span><i class="ed-glyph bad"></i>Not reachable</span></div>${feedAdd()}`;
-  return {html};
-}
-/* Add live feed: a person picks what to watch, where, when and within which limits, and what depends on it.
-   POST /api/feeds creates the feed node, links it, starts its monitors and takes the first reading. */
-const FEED_LIMITS = {max_wind_mph: 'Max wind (mph)', max_gust_mph: 'Max gust (mph)', max_precip_prob: 'Max chance of rain (%)'};
-function feedAdd() {
-  const F = S.feeds || {}, kinds = F.kinds || [], mine = F.custom || [];
-  if (!kinds.length) return '';
-  const list = mine.length ? `<ul class="ed-rows feed-mine">${mine.map(c => `<li class="ed-row" style="cursor:default"><span class="t">${esc(c.title)}</span>
-      <span class="ed-meta">${esc(c.place || '')}${c.flight_window && c.flight_window.start ? ' · ' + esc(c.flight_window.start) + ' to ' + esc(c.flight_window.end) : ''}</span>
-      <span><button class="ed-link plain" data-act="sel" data-id="${esc(c.node_id)}">Open</button> <button class="ed-link dim" data-act="feedremove" data-id="${esc(c.node_id)}">Remove</button></span></li>`).join('')}</ul>` : '';
-  const f = ui.feed;
-  if (!f) return `${list}<div class="feed-add"><button class="ed-link" data-act="feedform">+ Add live feed</button></div>`;
-  const k = kinds.find(x => x.id === f.kind) || kinds[0], d = F.defaults || {limits: {}}, w = (F.site && F.site.flight_window) || {};
-  const place = /place/.test(k.needs), win = /window/.test(k.needs);
-  const targets = S.nodes.filter(n => ['event', 'deliverable', 'decision'].includes(n.type));
-  const val = n => esc(f[n] ?? '');
-  return `${list}<form class="feed-form" data-feedform="1">
-    <div class="feed-head"><span class="ed-meta">Add live feed</span><button type="button" class="ed-link dim" data-act="feedform">Cancel</button></div>
-    <label>What to watch<select name="kind">${kinds.map(x => `<option value="${esc(x.id)}" ${x.id === k.id ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></label>
-    <label>Name<input name="title" value="${val('title')}" placeholder="Named for you if left empty" autocomplete="off"></label>
-    ${place ? `<label>Place (NYC address)<input name="address" value="${val('address')}" placeholder="${esc(d.place || 'The project site')} (project site)" autocomplete="off"></label>` : ''}
-    ${win ? `<div class="feed-pair"><label>From<input type="date" name="start" value="${esc(f.start ?? w.start ?? '')}"></label><label>To<input type="date" name="end" value="${esc(f.end ?? w.end ?? '')}"></label></div>` : ''}
-    ${k.limits.some(l => FEED_LIMITS[l]) ? `<div class="feed-pair">${k.limits.filter(l => FEED_LIMITS[l]).map(l => `<label>${FEED_LIMITS[l]}<input type="number" min="1" step="1" name="${l}" value="${val(l)}" placeholder="${esc(d.limits[l] ?? '')}"></label>`).join('')}</div>` : ''}
-    <label>What depends on it<select name="depends"><option value="">Nothing yet (link it later on the canvas)</option>${targets.map(n => `<option value="${esc(n.id)}" ${f.depends === n.id ? 'selected' : ''}>${esc(n.title)}</option>`).join('')}</select></label>
-    <div class="feed-head"><small class="dim">When it reports a change, whatever depends on it is flagged.</small><button class="ed-cta" ${f.busy ? 'disabled' : ''}>${f.busy ? 'Adding…' : 'Add feed'}</button></div></form>`;
-}
-async function addFeed() {
-  const f = ui.feed; if (!f || f.busy) return;
-  const limits = {}; for (const l of Object.keys(FEED_LIMITS)) if (f[l]) limits[l] = +f[l];
-  f.busy = true; render(); toast('Adding the feed and taking a first reading…');
-  try {
-    const out = await post('/api/feeds', {kind: f.kind, title: f.title || '', address: f.address || '', window: {start: f.start || '', end: f.end || ''},
-                                         limits, depends: f.depends ? [f.depends] : [], by: ui.who});
-    const bad = Object.values(out.first_reading || {}).find(r => !r.ok);
-    ui.feed = null; toast(`Added “${out.title}”. ${bad ? 'Its source did not answer: ' + (bad.error || 'not reachable') : 'Its source answered; changes from now on are flagged.'}`);
-  } catch (err) { f.busy = false; toast(err.message); }
-  await refresh(); render();
-}
-
 /* ------------------------------------------------------------------ + Add drawer (was the Parking lot tab)
    Files can be dropped anywhere on the page. Everything goes through POST /api/intake, which uses the converter
    (src/converter) to read the file, then waits here until someone accepts where it belongs. */
@@ -473,7 +391,7 @@ function intakeDrawer() {
   return `${ui.intake ? '<div class="intake-scrim" data-act="intake"></div>' : ''}
   <aside class="intake ${ui.intake ? 'open' : ''}" aria-label="Add to project" ${ui.intake ? '' : 'aria-hidden="true"'}>
     <header><div><span class="ed-meta">Add to project</span><h2>Drop files anywhere</h2></div><button class="icon-btn" data-act="intake" aria-label="Close">×</button></header>
-    <p class="intake-status on"><i></i>An email, a site note, a permit, a photo. It is read, a place is proposed with what it would change, and you decide.</p>
+    <p class="intake-status on"><i></i>An email, a meeting note, a drawing, a photo. It is read, a place is proposed with what it would change, and you decide.</p>
     <div class="intake-drop" id="drop"><span class="intake-pick"><button class="ed-cta" data-act="pickfiles">Choose files</button><button class="ed-link plain" data-act="pickdir">or a folder</button></span>
       <form class="pk-note" data-note="1"><input name="text" placeholder="or paste a note" autocomplete="off"><button class="ed-link plain">Add</button></form>
       ${S.config && S.config.folders ? `<form class="pk-note" data-drive="1"><input name="source" id="drive-src" placeholder="or a Google Drive folder link (shared with anyone with the link)" autocomplete="off"><button class="ed-link plain">Add folder</button></form>` : ''}</div>
@@ -490,57 +408,32 @@ function upstream(id) {
   return out;
 }
 function pilot() {
-  const net3d = UIX.pilotPage(); if (net3d) return net3d;     // UIX: the design's Pilot tab is the 3D knowledge network
-  const flights = S.nodes.filter(n => n.type === 'event');
-  const f = flights.find(n => FLAG[n.status]) || flights[0];
-  if (!f) return `<main class="ed-page"><header class="ov-hero"><span class="ed-meta">Pilot brief</span><h1 class="ed-display md">No flight yet</h1><p class="ed-lede">Add a flight with + Add and its brief appears here.</p></header></main>`;
-  const up = upstream(f.id).map(u => ({...u, n: D.byId[u.id]}));
-  const bad = up.filter(u => u.n.status === 'blocked' || u.n.type === 'blocker' && !['resolved', 'done'].includes(u.n.status));
-  const word = f.status === 'blocked' || bad.length ? 'No-go' : FLAG[f.status] ? 'At risk' : 'Go';
-  const c = D.cause[f.id];
+  const net3d = UIX.pilotPage(); if (net3d) return net3d;     // UIX: this tab opens on the 3D knowledge network
+  const open = S.nodes.filter(n => FLAG[n.status] || (n.type === 'blocker' && !['resolved', 'done'].includes(n.status)));
   const limits = S.nodes.filter(n => n.type === 'constraint');
-  const feedEv = [...D.events].reverse().filter(e => /^feed\./.test(e.kind)).slice(0, 4);
-  const row = u => { const n = u.n, t = tone(n), cz = FLAG[n.status] && D.cause[n.id];
+  const decs = S.nodes.filter(n => n.type === 'decision');
+  const row = n => { const t = tone(n), cz = FLAG[n.status] && D.cause[n.id];
     return `<button class="ed-row" data-act="sel" data-id="${n.id}"><span class="t"><i class="ed-glyph ${t === 'bad' ? 'bad' : t === 'warn' ? 'warn' : 'ok'}"></i>${esc(n.title)}</span>
       <span class="side"><span class="ed-meta ${FLAG[n.status] ? 'flag' : ''}">${esc(statusLabel(n))}</span><span class="ed-meta">${esc(TYPE_LABEL[n.type] || n.type)} · ${esc(n.owner || '')}</span><span class="go">→</span></span>
       ${cz ? `<span class="sub">${esc(cz.why)}</span>` : ''}</button>`; };
   return `<main class="ed-page">
-  <header class="ov-hero"><span class="ed-meta">Pilot brief · ${esc(f.title)}</span><h1 class="ed-display md ${word !== 'Go' ? 'flag' + (word === 'No-go' ? ' bad' : '') : ''}">${word}</h1>
-    <div class="ov-hero-foot"><p class="ed-lede" style="max-width:48ch">${esc(c ? `${c.why} Because: ${c.ev.title}.` : word === 'Go' ? 'Everything this flight rests on is in place.' : f.summary || '')}</p>
-    <button class="ed-link" data-act="sel" data-id="${f.id}">See it on the canvas</button>${UIX.netLink()}</div></header>
+  <header class="ov-hero"><span class="ed-meta">Design team brief</span><h1 class="ed-display md ${open.length ? 'flag' : ''}">${open.length ? `${open.length} open` : 'All clear'}</h1>
+    <div class="ov-hero-foot"><p class="ed-lede" style="max-width:48ch">${esc(open.length ? 'Items that are blocked, at risk or need deciding again, with the reason for each.' : 'Nothing is blocked or at risk.')}</p>${UIX.netLink()}</div></header>
   <section class="ed-nums">
-    <div><span class="ed-num">${up.length}</span><span class="ed-meta">Things it rests on</span></div>
-    <div><span class="ed-num">${up.filter(u => FLAG[u.n.status]).length}</span><span class="ed-meta">Flagged</span></div>
-    <div><span class="ed-num">${bad.length}</span><span class="ed-meta">Blocking</span></div>
-    <div><span class="ed-num">${limits.length}</span><span class="ed-meta">Limits</span></div>
+    <div><span class="ed-num">${open.length}</span><span class="ed-meta">Open</span></div>
+    <div><span class="ed-num">${decs.length}</span><span class="ed-meta">Decisions</span></div>
+    <div><span class="ed-num">${limits.length}</span><span class="ed-meta">Constraints</span></div>
+    <div><span class="ed-num">${D.open.length}</span><span class="ed-meta">To review</span></div>
   </section>
-  ${section('01', 'Before you fly', up.length ? `<div class="ed-rows">${up.sort((a, b) => (FLAG[b.n.status] ? 1 : 0) - (FLAG[a.n.status] ? 1 : 0) || a.d - b.d).map(row).join('')}</div>` : `<p class="ed-empty">This flight does not rest on anything in the record yet.</p>`, 'Everything this flight rests on, flagged first.')}
-  ${section('02', 'Limits', limits.length ? `<div class="ed-rows">${limits.map(n => row({n})).join('')}</div>` : `<p class="ed-empty">No limits recorded.</p>`)}
-  ${section('03', 'From the feeds', (feedEv.length ? `<ul class="ed-rows">${feedEv.map(e => eventRow(e)).join('')}</ul>` : `<p class="ed-empty">The feeds have raised nothing.</p>`) + `<div style="margin-top:28px">${feedDays().html}</div>`)}
-  ${section('04', 'Report from the field', `<div class="pk-drop"><form class="pk-note" data-note="1" style="flex:1 1 320px"><input name="text" placeholder="What did you see on site?" autocomplete="off" style="flex:1"><button class="ed-link plain">Add</button></form></div>`, 'A remark is enough. It is read, placed and sent for review.')}
+  ${section('01', 'Open items', open.length ? `<div class="ed-rows">${open.map(row).join('')}</div>` : `<p class="ed-empty">Nothing is open.</p>`, 'Blocked, at risk or re-opened, flagged first.')}
+  ${section('02', 'Constraints', limits.length ? `<div class="ed-rows">${limits.map(row).join('')}</div>` : `<p class="ed-empty">No constraints recorded.</p>`, 'Codes, limits and rules the design has to meet.')}
+  ${section('03', 'Note from the team', `<div class="pk-drop"><form class="pk-note" data-note="1" style="flex:1 1 320px"><input name="text" placeholder="A decision, a finding, a question from today" autocomplete="off" style="flex:1"><button class="ed-link plain">Add</button></form></div>`, 'A remark is enough. It is read, placed and sent for review.')}
   ${foot()}</main>`;
 }
 
 /* ------------------------------------------------------------------ client */
-function client() {
-  const dels = S.nodes.filter(n => n.type === 'deliverable'), decs = S.nodes.filter(n => n.type === 'decision');
-  const show = new Set(['deliverable', 'event', 'decision']);
-  const onTrack = dels.filter(n => !FLAG[n.status]).length;
-  const changes = [...D.events].reverse().filter(e => effectsOf(e.payload).some(f => D.byId[f.node_id] && show.has(D.byId[f.node_id].type))).slice(0, 5);
-  const lede = dels.length ? `${onTrack} of ${dels.length} deliverable${dels.length > 1 ? 's are' : ' is'} on track.${changes[0] && onTrack < dels.length ? ` The rest are being looked at again after: ${changes[0].title}.` : ''}` : 'No deliverables are recorded yet.';
-  const row = n => { const c = FLAG[n.status] && D.cause[n.id];
-    return `<li class="ed-row"><span class="t">${esc(n.title)}</span><span class="side"><span class="ed-meta ${FLAG[n.status] ? 'flag' : ''}">${esc(FLAG[n.status] ? (n.type === 'decision' ? 'Being reconsidered' : 'Being looked at again') : statusLabel(n))}</span></span>
-      ${n.summary ? `<span class="sub">${esc(n.summary)}</span>` : ''}${c ? `<span class="sub flag">${esc(c.why)}</span>` : ''}</li>`; };
-  return `<main class="ed-page">
-  <header class="ov-hero"><span class="ed-meta">Client view · read only</span><h1 class="ed-display md">${esc(S.project.name)}</h1>
-    <div class="ov-hero-foot"><p class="ed-lede" style="max-width:46ch">${esc(lede)}</p>${UIX.briefButton()}</div></header>
-  ${(S.parts || []).length ? section('01', 'Your building', `<div style="display:grid;grid-template-columns:minmax(180px,1fr) minmax(0,2fr);gap:32px;align-items:start"><div class="ed-figure"><div class="frame" style="aspect-ratio:3/4;padding:18px">${buildingSVG()}</div></div><ul class="ed-rows">${partRows(true)}</ul></div>`, 'Each part of the building, and whether anything about it is being looked at again.') : ''}
-  ${section('01', 'Your deliverables', dels.length ? `<ul class="ed-rows">${dels.map(row).join('')}</ul>` : `<p class="ed-empty">None yet.</p>`)}
-  ${section('02', 'What changed', changes.length ? `<ul class="ed-rows">${changes.map(e => eventRow(e, f => D.byId[f.node_id] && show.has(D.byId[f.node_id].type))).join('')}</ul>` : `<p class="ed-empty">Nothing has changed that affects you.</p>`, 'Only changes that touch a deliverable, a flight or a decision.')}
-  ${section('03', 'Decisions on record', decs.length ? `<ul class="ed-rows">${decs.map(row).join('')}</ul>` : `<p class="ed-empty">No decisions recorded.</p>`)}
-  ${section('04', 'Ask', askBlock('client', 'When will the facade model be ready?', true), 'Answers come only from the project record.')}
-  ${foot()}</main>`;
-}
+/* The 3D viewer tab (id 'client'): the model, a sidebar for the part you click, and Ask. See viewer.js. */
+function client() { return VIEW.page(); }
 
 /* ------------------------------------------------------------------ knowledge canvas */
 const visible = () => S.nodes.filter(n => !ui.off.has(D.cat[n.id] || 'none'));
@@ -662,7 +555,7 @@ function inspector() {
       <div class="ins-badges"><span class="badge t-info">${S.nodes.length} nodes</span> <span class="badge t-info">${S.edges.length} links</span> <span class="badge t-warn">${D.flagged.length} flagged</span></div></div>
     <section class="ins-sec"><h4>Start here</h4><p>Select a card to see what it rests on, what it affects and why it changed.</p></section>
     ${D.flagged.length ? `<section class="ins-sec"><h4>Need another look</h4><ul class="rels">${D.flagged.map(f => `<li><button data-act="sel" data-id="${f.id}"><span class="rel-verb flag">${esc(FLAG[f.status])}</span><span class="rel-t">${esc(f.title)}</span></button></li>`).join('')}</ul></section>` : ''}
-    <section class="ins-sec"><h4>Ask the record</h4>${askBlock('project', 'Why is the permit at risk?')}</section></div>`;
+    <section class="ins-sec"><h4>Ask the record</h4>${askBlock('project', 'What is this waiting on?')}</section></div>`;
   const c = D.cat[n.id], cz = FLAG[n.status] && D.cause[n.id];
   const ins = D.flow.filter(f => f.b === n.id), outs = D.flow.filter(f => f.a === n.id);
   const rel = (f, other, dir) => { const o = D.byId[other], v = VERB[f.e.type] || [f.e.type, f.e.type], fwd = REVERSED.has(f.e.type) ? dir === 'in' : dir === 'out';
@@ -883,12 +776,10 @@ document.addEventListener('click', async e => {
   else if (act === 'accept') { b.disabled = true; accept(id); }
   else if (act === 'batch') { batchRun(id, b.dataset.what); }
   else if (act === 'dismiss') { try { await post(`/api/items/${id}/dismiss`, {by: ui.who, reason: ''}); dirty = false; await refresh(); render(); } catch (err) { toast(err.message); } }
-  else if (act === 'replay') { b.disabled = true; try { await post('/api/replay/' + id); } catch (err) { toast(err.message); } await refresh(); render(); }
-  else if (act === 'goto') { b.disabled = true; try { await api('/api/replay/goto?to=' + id, {method: 'POST'}); ui.sel = null; ui.view = null; } catch (err) { toast(err.message); } await refresh(); render(); }
-  else if (act === 'feedform') { ui.feed = ui.feed ? null : {kind: 'weather', depends: (S.nodes.find(n => n.type === 'event') || {}).id || ''}; render(); }
-  else if (act === 'feedremove') { const c = ((S.feeds && S.feeds.custom) || []).find(x => x.node_id === id);
-    if (c && confirm(`Remove “${c.title}”? Its links and open flags go with it; the history stays.`)) { try { await post(`/api/feeds/${id}/remove`, {by: ui.who, reason: ''}); if (ui.sel === id) ui.sel = null; toast('Feed removed.'); } catch (err) { toast(err.message); } await refresh(); render(); } }
-  else if (act === 'feedsrun') { b.disabled = true; toast('Checking every live feed…'); try { await api('/api/feeds/run', {method: 'POST'}); toast('Feeds checked.'); } catch (err) { toast(err.message); } await refresh(); render(); }
+
+
+
+
   else if (act === 'rule') { const what = b.dataset.what; let reason = '';
     if (what === 'dismiss') { reason = prompt('Why? (kept in the record, and helps the next run)', ''); if (reason === null) return; }
     try { await post(`/api/rules/${encodeURIComponent(id)}/${what}`, {by: ui.who, reason}); toast(what === 'approve' ? 'Rule is live. It now joins every effects check.' : 'Rule removed.'); } catch (err) { toast(err.message); } await refresh(); render(); }
@@ -904,12 +795,10 @@ document.addEventListener('submit', async e => {
     try { await post(`/api/items/${f.dataset.answer}/answer`, {answer: t, by: ui.who}); toast('Reading it again with your answer.'); dirty = false; await refresh(); render(); } catch (err) { toast(err.message); } }
   else if (f.dataset.note) { const t = f.text.value.trim(); if (t) { f.text.value = ''; intake(t); } }
   else if (f.dataset.search) { search(f.q.value); }
-  else if (f.dataset.feedform) { addFeed(); }
   else if (f.dataset.manual) { addLink({source: ui.link.a, target: ui.link.b, type: f.type.value, reason: f.reason.value.trim(), confidence: 1, origin: 'user'}); }
   else if (f.dataset.resolve) { try { await post(`/api/nodes/${f.dataset.resolve}/resolve`, {by: ui.who, reason: f.reason.value.trim()}); f.reason.value = ''; toast('Marked resolved. The flags it raised are cleared.'); await refresh(); render(); } catch (err) { toast(err.message); } }
 });
 document.addEventListener('input', e => {
-  if (e.target.closest('[data-feedform]') && ui.feed && e.target.name) { ui.feed[e.target.name] = e.target.value; return; }   // kept across re-renders
   if (e.target.closest('[data-search]')) { ui.q = e.target.value; ui.search = null; const q = ui.q.trim().toLowerCase();
     document.querySelectorAll('[data-card]').forEach(c => { const n = D.byId[c.dataset.card]; c.classList.toggle('fade', !!q && !(n.title + ' ' + (n.summary || '') + ' ' + (n.tags || []).join(' ') + ' ' + n.type).toLowerCase().includes(q)); }); }
 });
@@ -921,10 +810,9 @@ document.addEventListener('change', async e => {
     document.querySelectorAll('[data-pick]').forEach(c => { c.checked = ui.picked.has(c.dataset.pick); });
     t.blur(); paintBatch(); return;
   }
-  if (t.closest('[data-feedform]') && ui.feed && t.name) { ui.feed[t.name] = t.value; if (t.name === 'kind') render(); }
-  else if (t.dataset.change === 'project') { pickProject(t); }
+  if (t.dataset.change === 'project') { pickProject(t); }
   else if (t.dataset.change === 'who') { ui.who = t.value; try { localStorage.setItem('yb.who', ui.who); } catch {} }
-  else if (t.dataset.change === 'inject' && t.value) { try { await post('/api/feeds/inject/' + t.value); toast('Simulated: ' + t.value.replace(/_/g, ' ')); } catch (err) { toast(err.message); } await refresh(); render(); }
+
 });
 /* Drag and drop is native to the whole page: a file dropped on any tab is sent to intake.
    In the 3D knowledge network the scene stays visible: the nearest node becomes the drop target and the
@@ -985,7 +873,16 @@ es.onopen = () => setLive(true); es.onerror = () => setLive(false);
 let deb; es.onmessage = e => {
   try { const m = JSON.parse(e.data); if (m.type === 'relinked') toast(m.failed ? 'Could not finish finding connections.' : m.links ? `Found ${m.links} connection${m.links === 1 ? '' : 's'}.` : 'Looked again; no further connections found.'); } catch (_) {} clearTimeout(deb); deb = setTimeout(refresh, 150); };
 setInterval(refresh, 20000);
+/* A browser that kept an old copy of index.html loads this app.js without viewer.js: fetch a fresh page once. */
+if (!window.makeViewer || !window.makeUIX) {
+  let tried = false; try { tried = sessionStorage.getItem('yb.reloaded') === '1'; sessionStorage.setItem('yb.reloaded', '1'); } catch {}
+  if (!tried) { location.reload(); return; }
+  document.getElementById('root').innerHTML = '<p style="padding:40px;font:16px sans-serif">The page is out of date. Press Ctrl+F5 to reload it.</p>'; return;
+}
+try { sessionStorage.removeItem('yb.reloaded'); } catch {}
 const UIX = window.makeUIX({ui, esc, $, api, post, render, toast, inspector, loadDetail, CATS, CAT_ORDER, UNCL, PRESENTER});   // the UI/UX design's additions (uix.js)
+const VIEW = window.makeViewer({ui, esc, render, toast, post, askBlock, eventRow, effectsOf, FLAG, TYPE_LABEL, statusLabel, LEVEL_WORD, BASE, refresh,   // the 3D viewer tab (viewer.js)
+                                briefButton: () => UIX.briefButton(), gated: () => UIX.gated()});
 route(); loadProjects().then(() => { if (S) render(); }); refresh();
 setInterval(() => loadProjects().then(() => { if (S && !dirty) safeRender(); }), 30000);
 })();

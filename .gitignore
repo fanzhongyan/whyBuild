@@ -10,8 +10,6 @@ __pycache__/
 *.pyc
 
 # monitors
-src/monitors/data/
-src/monitors/site.json
 
 # converter
 converter_output/

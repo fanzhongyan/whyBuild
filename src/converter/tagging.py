@@ -6,19 +6,22 @@ import re
 
 # tag -> keywords (lower-case, matched on word boundaries)
 VOCAB: dict[str, list[str]] = {
-    "regulation": ["faa", "part 107", "laanc", "waiver", "airspace", "tfr", "notam", "regulation", "compliance", "permit"],
+    "regulation": ["zoning", "building code", "code", "far", "setback", "egress", "variance", "waiver", "regulation", "compliance", "permit"],
     "weather": ["weather", "wind", "gust", "rain", "storm", "forecast", "visibility", "precipitation", "temperature"],
     "schedule": ["schedule", "deadline", "due", "postpone", "reschedule", "cancel", "milestone", "timeline"],
     "rfi": ["rfi", "request for information"],
     "decision": ["decide", "decision", "approve", "approved", "approval", "sign off", "sign-off", "confirm"],
-    "flight": ["drone", "uav", "uas", "flight", "pilot", "altitude", "waypoint", "takeoff", "landing", "mission"],
-    "survey": ["survey", "photogrammetry", "lidar", "point cloud", "scan", "orthomosaic", "mapping"],
+    "design": ["concept", "scheme", "option", "massing", "layout", "plan", "section", "elevation", "detail", "design review"],
+    "structure": ["structure", "structural", "column", "beam", "slab", "core", "foundation", "load", "span"],
+    "mep": ["mep", "mechanical", "electrical", "plumbing", "hvac", "duct", "riser", "lighting"],
+    "envelope": ["facade", "curtain wall", "cladding", "glazing", "window", "insulation", "envelope"],
+    "survey": ["survey", "photogrammetry", "lidar", "point cloud", "scan", "existing conditions"],
     "inspection": ["inspection", "inspect", "defect", "crack", "damage", "facade", "roof", "corrosion"],
-    "monitoring": ["monitoring", "progress", "construction progress", "every 2 weeks", "biweekly", "weekly"],
+    "phase": ["schematic design", "design development", "construction documents", "tender", "construction administration"],
     "site": ["site", "location", "address", "boundary", "parcel", "coordinates", "gps"],
     "geometry": ["model", "rhino", "revit", "ifc", "geometry", "mesh", "brep", "layer"],
     "cost": ["budget", "cost", "fee", "invoice", "quote", "price"],
-    "safety": ["safety", "risk", "hazard", "collision", "obstacle", "emergency"],
+    "safety": ["safety", "risk", "hazard", "fire", "life safety", "emergency"],
 }
 
 _PATTERNS = {tag: re.compile(r"\b(" + "|".join(re.escape(k) for k in kws) + r")\b", re.I) for tag, kws in VOCAB.items()}

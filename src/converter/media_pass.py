@@ -40,7 +40,7 @@ Keep numbers, names and units exactly as spoken. Mark unclear words as [inaudibl
 (silence, noise, music, a tone), return an empty transcript. Do not summarise or add anything.
 Return JSON: {"transcript": str, "language": str|null, "speakers": int|null}"""
 
-VIDEO_SYSTEM = """This is a short clip from a project video (often drone or site footage of buildings).
+VIDEO_SYSTEM = """This is a short clip from a project video (often site footage or walkthroughs of buildings).
 1. transcript: the speech in the clip verbatim (empty if none).
 2. description: 1-3 factual sentences on what is visible: the building or site, which side or element,
    camera movement, conditions (weather, light), people, equipment, visible defects or changes. Only what you can see.
